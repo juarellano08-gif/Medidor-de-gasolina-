@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b7a5b">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Gasolina de la moto</title>
+<style>
+:root{--bg:#eef1f0;--card:#fff;--fg:#14201d;--mut:#5b6965;--ac:#0b7a5b;--on:#fff;--line:#d5dcda;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101514;--card:#1a2220;--fg:#e8efed;--mut:#9aaba6;--ac:#3fc79c;--on:#06231a;--line:#2d3835;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:16px;display:grid;gap:14px}
+h1{font-size:1.25rem;margin:0}h2{font-size:1rem;margin:0 0 8px}
+section{background:var(--card);border-radius:14px;padding:16px;min-width:0}
+.km{font-size:4rem;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.sub{text-align:center;color:var(--mut)}
+button{font:inherit;font-weight:600;border:1px solid var(--line);background:none;color:var(--fg);border-radius:10px;padding:12px}
+.main{background:var(--ac);color:var(--on);border:0;width:100%;font-size:1.2rem;padding:18px;margin-top:12px}
+label{display:block;color:var(--mut);font-size:.85rem;margin-top:8px}
+input{width:100%;font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.row button{padding:4px 10px}
+</style>
+</head>
+<body>
+<main>
+<h1>Gasolina de la moto</h1>
+<section>
+  <div class="km"><span id="km">0,00</span><small> km</small></div>
+  <div class="sub" id="costo"></div>
+  <button class="main" id="btn">Iniciar recorrido</button>
+  <p class="sub" id="estado">Toca iniciar antes de arrancar. No mires el celular mientras manejas.</p>
+</section>
+<section>
+  <h2>Tus datos</h2>
+  <label for="precio">Precio del galón (COP)</label><input id="precio" inputmode="numeric" placeholder="El de tu estación">
+  <label for="rend">Kilómetros que hace tu moto por galón</label><input id="rend" inputmode="decimal" placeholder="Ej: 120">
+</section>
+<section>
+  <h2>Resumen</h2>
+  <div class="row"><span>Hoy</span><span id="hoy"></span></div>
+  <div class="row"><span>Este mes</span><span id="mes"></span></div>
+</section>
+<section>
+  <h2>Recorridos</h2>
+  <div id="lista"></div>
+  <label for="manual">Agregar kilómetros a mano</label><input id="manual" inputmode="decimal" placeholder="Ej: 12,5">
+  <p><button id="add">Agregar</button> <button id="csv">Descargar para Excel</button></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const leer=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const guardar=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{$('estado').textContent='No se pudo guardar en este navegador.'}};
+let viajes=leer('viajes',[]), activo=leer('activo',null), watch=null, ultimo=null, candado=null;
+const num=s=>parseFloat(String(s).replace(',','.'))||0;
+const precio=()=>Number($('precio').value.replace(/\D/g,''));
+const rend=()=>num($('rend').value);
+const costo=km=>rend()>0&&precio()>0?km/rend()*precio():null;
+const pesos=v=>v===null?'':'$'+Math.round(v).toLocaleString('es-CO');
+const fkm=k=>k.toLocaleString('es-CO',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dia=t=>new Date(t).toLocaleDateString('sv');
+function metros(a,b){const r=Math.PI/180,x=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2;return 12742000*Math.asin(Math.sqrt(x))}
+function pintar(){
+  const k=activo?activo.km:0;
+  $('km').textContent=fkm(k);
+  $('costo').textContent=costo(k)===null?'Escribe precio y rendimiento para ver el gasto':pesos(costo(k))+' en gasolina';
+  for(const [id,f] of [['hoy',t=>dia(t)===dia(Date.now())],['mes',t=>dia(t).slice(0,7)===dia(Date.now()).slice(0,7)]]){
+    const s=viajes.filter(v=>f(v.t)).reduce((a,v)=>a+v.km,0);
+    const c=viajes.filter(v=>f(v.t)).reduce((a,v)=>a+(v.costo??0),0);
+    $(id).textContent=fkm(s)+' km'+(c?' · '+pesos(c):'');
+  }
+  $('lista').replaceChildren(...viajes.slice().reverse().map(v=>{
+    const d=document.createElement('div');d.className='row';
+    const s=document.createElement('span');s.textContent=new Date(v.t).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})+' · '+fkm(v.km)+' km'+(v.costo?' · '+pesos(v.costo):'');
+    const b=document.createElement('button');b.textContent='✕';b.ariaLabel='Borrar';
+    b.onclick=()=>{if(confirm('¿Borrar este recorrido?')){viajes=viajes.filter(x=>x!==v);guardar('viajes',viajes);pintar()}};
+    d.append(s,b);return d}));
+  $('btn').textContent=watch!==null?'Terminar recorrido':activo?'Continuar recorrido':'Iniciar recorrido';
+}
+function punto(p){
+  const c=p.coords;
+  if(c.accuracy>35){$('estado').textContent='Buscando mejor señal GPS…';return}
+  const n={lat:c.latitude,lon:c.longitude,t:p.timestamp};
+  $('estado').textContent='Midiendo. Deja la pantalla encendida y esta página abierta.';
+  if(!ultimo){ultimo=n;return}
+  const d=metros(ultimo,n), s=(n.t-ultimo.t)/1000;
+  if(d<Math.max(10,c.accuracy)||s<=0||d/s>42)return; // ruido quieto o salto imposible
+  activo.km+=d/1000;ultimo=n;guardar('activo',activo);pintar();
+}
+async function despierto(){try{candado=await navigator.wakeLock.request('screen')}catch{}}
+function parar(){navigator.geolocation.clearWatch(watch);watch=null;ultimo=null;candado?.release();candado=null}
+function agregar(km){viajes.push({t:activo?.t??Date.now(),km,costo:costo(km)});guardar('viajes',viajes)}
+$('btn').onclick=()=>{
+  if(watch!==null){parar();if(activo.km>=0.05)agregar(activo.km);activo=null;guardar('activo',null);$('estado').textContent='Recorrido terminado.';pintar();return}
+  if(!navigator.geolocation||!isSecureContext){$('estado').textContent='El GPS solo funciona si abres la página con una dirección https.';return}
+  activo=activo??{t:Date.now(),km:0};guardar('activo',activo);
+  $('estado').textContent='Buscando señal GPS…';
+  watch=navigator.geolocation.watchPosition(punto,e=>{if(e.code===1){parar();$('estado').textContent='Activa el permiso de ubicación para esta página.';pintar()}else $('estado').textContent='Sin señal GPS por ahora…'},{enableHighAccuracy:true,maximumAge:0});
+  despierto();pintar();
+};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watch!==null)despierto()});
+for(const id of ['precio','rend']){$(id).value=leer(id,'');$(id).oninput=()=>{guardar(id,$(id).value);pintar()}}
+$('add').onclick=()=>{const k=num($('manual').value);if(k>0){const a=activo;activo=null;agregar(k);activo=a;$('manual').value='';pintar()}};
+$('csv').onclick=()=>{
+  const t='\ufeffFecha;Kilometros;Costo COP\n'+viajes.map(v=>dia(v.t)+';'+v.km.toFixed(2).replace('.',',')+';'+(v.costo?Math.round(v.costo):'')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='recorridos-moto.csv';a.click();
+};
+pintar();
+if('serviceWorker' in navigator&&isSecureContext)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
